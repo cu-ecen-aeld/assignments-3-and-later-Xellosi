@@ -1,5 +1,11 @@
 #include "systemcalls.h"
 
+#include <fcntl.h>
+#include <stdlib.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
 /**
  * @param cmd the command to execute with system()
  * @return true if the command in @param cmd was executed
@@ -16,8 +22,17 @@ bool do_system(const char *cmd)
  *   and return a boolean true if the system() call completed with success
  *   or false() if it returned a failure
 */
-
-    return true;
+    if (cmd == NULL) {
+        return false;
+    }
+    int status = system(cmd);
+    if (status == -1) {
+        return false;
+    }
+    if (WIFEXITED(status) && (WEXITSTATUS(status) == 0)) {
+        return true;
+    }
+    return false;
 }
 
 /**
@@ -45,9 +60,6 @@ bool do_exec(int count, ...)
         command[i] = va_arg(args, char *);
     }
     command[count] = NULL;
-    // this line is to avoid a compile warning before your implementation is complete
-    // and may be removed
-    command[count] = command[count];
 
 /*
  * TODO:
@@ -58,10 +70,37 @@ bool do_exec(int count, ...)
  *   as second argument to the execv() command.
  *
 */
+    bool success = false;
+
+    if (count < 1) {
+        va_end(args);
+        return false;
+    }
+
+    pid_t pid = fork();
+    if (pid == -1) {
+        va_end(args);
+        return false;
+    }
+
+    if (pid == 0) {
+        execv(command[0], command);
+        _exit(EXIT_FAILURE);
+    }
+
+    int status = 0;
+    if (waitpid(pid, &status, 0) == -1) {
+        va_end(args);
+        return false;
+    }
+
+    if (WIFEXITED(status) && (WEXITSTATUS(status) == 0)) {
+        success = true;
+    }
 
     va_end(args);
 
-    return true;
+    return success;
 }
 
 /**
@@ -80,9 +119,6 @@ bool do_exec_redirect(const char *outputfile, int count, ...)
         command[i] = va_arg(args, char *);
     }
     command[count] = NULL;
-    // this line is to avoid a compile warning before your implementation is complete
-    // and may be removed
-    command[count] = command[count];
 
 
 /*
@@ -92,8 +128,46 @@ bool do_exec_redirect(const char *outputfile, int count, ...)
  *   The rest of the behaviour is same as do_exec()
  *
 */
+    bool success = false;
+
+    if (count < 1) {
+        va_end(args);
+        return false;
+    }
+
+    pid_t pid = fork();
+    if (pid == -1) {
+        va_end(args);
+        return false;
+    }
+
+    if (pid == 0) {
+        int fd = open(outputfile, O_WRONLY|O_TRUNC|O_CREAT, 0644);
+        if (fd == -1) {
+            _exit(EXIT_FAILURE);
+        }
+
+        if (dup2(fd, STDOUT_FILENO) == -1) {
+            close(fd);
+            _exit(EXIT_FAILURE);
+        }
+
+        close(fd);
+        execv(command[0], command);
+        _exit(EXIT_FAILURE);
+    }
+
+    int status = 0;
+    if (waitpid(pid, &status, 0) == -1) {
+        va_end(args);
+        return false;
+    }
+
+    if (WIFEXITED(status) && (WEXITSTATUS(status) == 0)) {
+        success = true;
+    }
 
     va_end(args);
 
-    return true;
+    return success;
 }
